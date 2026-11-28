@@ -38,10 +38,20 @@ object HelperMain {
     fun main(args: Array<String>) {
         token = args.getOrNull(0) ?: ""
         allowedUid = args.getOrNull(1)?.trim()?.toIntOrNull() ?: -1
+        // Leave adb's session so unplugging USB doesn't take the helper down with it.
+        try {
+            android.system.Os.setsid()
+            log("setsid ok, pid=${android.os.Process.myPid()}")
+        } catch (t: Throwable) {
+            log("setsid failed: ${t.message}")
+        }
+        // A crash in one request thread must not kill the whole helper.
+        Thread.setDefaultUncaughtExceptionHandler { th, e -> log("uncaught in ${th.name}: ${e.stackTraceToString()}") }
+        Runtime.getRuntime().addShutdownHook(Thread { log("shutting down") })
         val server = ServerSocket()
         server.reuseAddress = true
         server.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), HelperProtocol.PORT))
-        println("Data Manager helper listening on port ${HelperProtocol.PORT}")
+        log("listening on port ${HelperProtocol.PORT}, uid=${android.os.Process.myUid()}")
         while (true) {
             val socket = try {
                 server.accept()
@@ -49,6 +59,16 @@ object HelperMain {
                 continue
             }
             thread(isDaemon = true) { handle(socket) }
+        }
+    }
+
+    /** Appends to /data/local/tmp/dm_helper.log (stdout is redirected there by start.sh). */
+    private fun log(msg: String) {
+        try {
+            val ts = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+            println("$ts $msg")
+            System.out.flush()
+        } catch (_: Throwable) {
         }
     }
 
