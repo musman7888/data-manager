@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+captures/
+.kotlin/
+# Never commit signing keys
+*.jks
+*.p12
+*.keystore
