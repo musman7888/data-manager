@@ -85,6 +85,23 @@ object HelperClient {
         call("ap_set", JSONObject().put("ssid", ssid).put("password", password))
     }
 
+    /** Human-readable report of what the helper sees, for troubleshooting. */
+    suspend fun diag(): String {
+        val d = call("diag", timeoutMs = 15000).getJSONObject("data")
+        return buildString {
+            appendLine("Helper v${HelperProtocol.VERSION} · API ${android.os.Build.VERSION.SDK_INT} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+            appendLine("chosen iface: ${d.optString("chosen").ifBlank { "NONE" }}")
+            appendLine("apState: ${d.optInt("apState")}")
+            appendLine("tethered (api): ${d.optJSONArray("reflectedIfaces")}  ${d.optString("reflectError")}")
+            appendLine("known names up: ${d.optJSONArray("knownNames")}")
+            appendLine("gateway ifaces: ${d.optJSONArray("gatewayIfaces")}")
+            appendLine("mobile stats: rx=${android.net.TrafficStats.getMobileRxBytes()} tx=${android.net.TrafficStats.getMobileTxBytes()}")
+            appendLine("--- ip addr"); appendLine(d.optString("addr"))
+            appendLine("--- ip neigh"); appendLine(d.optString("neigh"))
+            appendLine("--- /proc/net/dev"); append(d.optString("netdev"))
+        }
+    }
+
     suspend fun stop() {
         runCatching { call("stop") }
     }

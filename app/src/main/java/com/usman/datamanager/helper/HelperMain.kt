@@ -114,6 +114,7 @@ object HelperMain {
             JSONObject().put("done", true).put("out", out)
         }
         "hotspot" -> Hotspot.setEnabled(args.optBoolean("enable"))
+        "diag" -> Hotspot.diag()
         "ap_get" -> Hotspot.getConfig()
         "ap_set" -> Hotspot.setConfig(args.getString("ssid"), args.getString("password"))
         "stop" -> {
@@ -194,28 +195,76 @@ internal object Hotspot {
 
     private data class Neigh(val ip: String, val mac: String, val state: String)
 
-    private fun tetheredIfaces(): List<String> {
-        val out = ArrayList<String>()
-        try {
-            @Suppress("UNCHECKED_CAST")
-            val arr = Hidden.call(Hidden.service("connectivity"), "getTetheredIfaces") as? Array<String>
-            if (arr != null) out.addAll(arr)
-        } catch (_: Throwable) {
-        }
-        if (out.isEmpty()) {
-            for (n in arrayOf("ap0", "swlan0", "wlan1", "softap0")) {
-                val f = File("/sys/class/net/$n/operstate")
-                try {
-                    if (f.exists() && f.readText().trim() != "down") out.add(n)
-                } catch (_: Throwable) {
-                }
-            }
-        }
-        return out
+    var lastTetherError: String? = null
+        private set
+    private var cachedIface: String? = null
+    private var cachedAt = 0L
+
+    private val notHotspot = listOf("lo", "wlan0", "ccmni", "rmnet", "dummy", "tun", "ifb", "sit", "ip6", "p2p", "rndis", "usb", "bt", "ncm", "eth")
+
+    private fun reflectedIfaces(): List<String> = try {
+        @Suppress("UNCHECKED_CAST")
+        val arr = Hidden.call(Hidden.service("connectivity"), "getTetheredIfaces") as? Array<String>
+        lastTetherError = null
+        arr?.toList() ?: emptyList()
+    } catch (t: Throwable) {
+        val e = if (t is InvocationTargetException) (t.targetException ?: t) else t
+        lastTetherError = "${e.javaClass.simpleName}: ${e.message}"
+        emptyList()
     }
 
-    private fun wifiIface(): String? = tetheredIfaces().firstOrNull { n ->
-        listOf("rndis", "usb", "bt", "ncm", "eth").none { n.startsWith(it) }
+    private fun knownNames(): List<String> =
+        arrayOf("ap0", "swlan0", "wlan1", "softap0", "wlan2", "wifi_ap", "ap1").filter { n ->
+            try {
+                val f = File("/sys/class/net/$n/operstate")
+                f.exists() && f.readText().trim() != "down"
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+    /** Any non-mobile, non-Wi-Fi-client interface whose IPv4 ends in .1 (hotspots are the gateway). */
+    private fun gatewayIfaces(): List<String> {
+        val res = ArrayList<String>()
+        val out = try {
+            Shell.run("ip -4 -o addr show")
+        } catch (_: Throwable) {
+            ""
+        }
+        for (line in out.lines()) {
+            val t = line.trim().split(Regex("\\s+"))
+            if (t.size < 4) continue
+            val name = t[1].removeSuffix(":").substringBefore('@')
+            val ip = t[3].substringBefore('/')
+            if (notHotspot.any { name.startsWith(it) }) continue
+            if (ip.endsWith(".1")) res.add(name)
+        }
+        return res
+    }
+
+    private fun wifiIface(): String? {
+        val now = System.currentTimeMillis()
+        if (now - cachedAt < 8000) return cachedIface
+        val fromApi = reflectedIfaces().filter { n -> listOf("rndis", "usb", "bt", "ncm", "eth").none { n.startsWith(it) } }
+        val found = fromApi.firstOrNull() ?: knownNames().firstOrNull() ?: gatewayIfaces().firstOrNull()
+        cachedIface = found
+        cachedAt = now
+        return found
+    }
+
+    fun diag(): JSONObject {
+        cachedAt = 0
+        val o = JSONObject()
+        o.put("reflectedIfaces", JSONArray(reflectedIfaces()))
+        o.put("reflectError", lastTetherError ?: "")
+        o.put("knownNames", JSONArray(knownNames()))
+        o.put("gatewayIfaces", JSONArray(gatewayIfaces()))
+        o.put("chosen", wifiIface() ?: "")
+        o.put("apState", apState())
+        o.put("addr", runCatching { Shell.run("ip -4 -o addr show") }.getOrDefault(""))
+        o.put("neigh", runCatching { Shell.run("ip -4 neigh") }.getOrDefault(""))
+        o.put("netdev", runCatching { File("/proc/net/dev").readText() }.getOrDefault(""))
+        return o
     }
 
     private fun apState(): Int = try {

@@ -55,8 +55,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         var lastRx = -1L
         var lastTx = -1L
         var lastIface: String? = null
-        var lastMRx = TrafficStats.getMobileRxBytes()
-        var lastMTx = TrafficStats.getMobileTxBytes()
+        // Some MediaTek phones report 0 for mobile-only stats; fall back to all interfaces.
+        fun rxNow() = TrafficStats.getMobileRxBytes().takeIf { it > 0 } ?: TrafficStats.getTotalRxBytes()
+        fun txNow() = TrafficStats.getMobileTxBytes().takeIf { it > 0 } ?: TrafficStats.getTotalTxBytes()
+        var lastMRx = rxNow()
+        var lastMTx = txNow()
         var lastT = SystemClock.elapsedRealtime()
         var tick = 0
         while (currentCoroutineContext().isActive) {
@@ -66,8 +69,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val now = SystemClock.elapsedRealtime()
             val dt = (now - lastT).coerceAtLeast(1) / 1000.0
             lastT = now
-            val mRx = TrafficStats.getMobileRxBytes()
-            val mTx = TrafficStats.getMobileTxBytes()
+            val mRx = rxNow()
+            val mTx = txNow()
             if (st != null && st.enabled && st.iface != null) {
                 if (st.iface == lastIface && lastRx >= 0 && st.rx >= lastRx && st.tx >= lastTx) {
                     // On the hotspot interface, tx = data sent to devices (their download)
@@ -108,6 +111,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val r = HelperStarter.start(getApplication())
         Live.helper.value = HelperClient.ping()
         toast(if (r.isSuccess) "Helper is running" else "Couldn't start: ${r.exceptionOrNull()?.message}")
+    }
+
+    val diagText = MutableStateFlow<String?>(null)
+
+    fun runDiagnostics() = viewModelScope.launch {
+        diagText.value = try {
+            HelperClient.diag()
+        } catch (e: Exception) {
+            "Diagnostics failed: ${e.message}\n(Is the helper running and up to date? Tap Start helper.)"
+        }
     }
 
     fun stopHelper() = viewModelScope.launch {

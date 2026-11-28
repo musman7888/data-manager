@@ -80,6 +80,21 @@ fun SetupScreen(vm: MainViewModel, onClose: () -> Unit) {
     val starting by Live.autoStarting.collectAsState()
     val startError by Live.autoStartError.collectAsState()
     val needsRestart = helper.error?.contains("Unauthorized", ignoreCase = true) == true
+    val diag by vm.diagText.collectAsState()
+    diag?.let { text ->
+        DiagDialog(
+            text,
+            onCopy = {
+                clipboard.setText(AnnotatedString(text))
+                vm.toast("Diagnostics copied")
+            },
+            onShare = {
+                val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                ctx.startActivity(Intent.createChooser(i, "Share diagnostics"))
+            },
+            onDismiss = { vm.diagText.value = null },
+        )
+    }
 
     Box(
         Modifier
@@ -228,6 +243,7 @@ fun SetupScreen(vm: MainViewModel, onClose: () -> Unit) {
                 }
             }
             if (helper.running) {
+                item { GhostButton("Run diagnostics", Modifier.fillMaxWidth(), icon = Icons.Rounded.Refresh, color = DM.Cyan) { vm.runDiagnostics() } }
                 item { GhostButton("Stop helper", Modifier.fillMaxWidth(), icon = Icons.Rounded.PowerSettingsNew, color = DM.Rose) { vm.stopHelper() } }
             }
             item {
@@ -242,6 +258,38 @@ fun SetupScreen(vm: MainViewModel, onClose: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun DiagDialog(text: String, onCopy: () -> Unit, onShare: () -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = DM.Card2,
+        title = { Text("Diagnostics") },
+        text = {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(360.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.Black.copy(alpha = 0.35f))
+                    .padding(10.dp)
+            ) {
+                androidx.compose.foundation.lazy.LazyColumn {
+                    item {
+                        Text(text, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), color = DM.TextHi)
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onShare) { Text("Share", color = DM.Cyan) } },
+        dismissButton = {
+            Row {
+                androidx.compose.material3.TextButton(onCopy) { Text("Copy", color = DM.Cyan) }
+                androidx.compose.material3.TextButton(onDismiss) { Text("Close", color = DM.TextMid) }
+            }
+        },
+    )
 }
 
 @Composable

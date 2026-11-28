@@ -25,6 +25,7 @@ import androidx.core.content.ContextCompat
 import com.usman.datamanager.MainActivity
 import com.usman.datamanager.R
 import com.usman.datamanager.adb.AdbLocal
+import com.usman.datamanager.helper.HelperProtocol
 import com.usman.datamanager.helper.HelperScript
 import com.usman.datamanager.data.Client
 import com.usman.datamanager.data.Live
@@ -155,7 +156,9 @@ class MonitorService : Service() {
         lastTick = now
 
         var ping = HelperClient.ping()
-        if (!ping.running && HelperStarter.tryAutoStart(this, now)) ping = HelperClient.ping()
+        // Start it if it's down, or replace a helper left running from an older app version.
+        val outdated = ping.running && ping.version < HelperProtocol.VERSION
+        if ((!ping.running || outdated) && HelperStarter.tryAutoStart(this, now)) ping = HelperClient.ping()
         Live.helper.value = ping
         val st = if (ping.running) HelperClient.status() else null
         if (ping.running) Live.hotspot.value = st
