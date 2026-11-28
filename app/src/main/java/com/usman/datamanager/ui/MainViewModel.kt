@@ -9,6 +9,7 @@ import com.usman.datamanager.data.Live
 import com.usman.datamanager.data.Rules
 import com.usman.datamanager.data.Store
 import com.usman.datamanager.helper.HelperClient
+import com.usman.datamanager.service.HelperStarter
 import com.usman.datamanager.service.MonitorService
 import com.usman.datamanager.service.SleepTileService
 import com.usman.datamanager.util.Passwords
@@ -99,6 +100,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val s = HelperClient.ping()
         Live.helper.value = s
         toast(if (s.running) "Helper is running. Everything is unlocked." else "Helper isn't running yet")
+    }
+
+    /** Starts the helper on the phone itself through network ADB (no cable). */
+    fun startHelperNoPc() = viewModelScope.launch {
+        toast("Starting helper… if a “Allow USB debugging?” popup appears, tick Always allow and tap Allow")
+        val r = HelperStarter.start(getApplication())
+        Live.helper.value = HelperClient.ping()
+        toast(if (r.isSuccess) "Helper is running" else "Couldn't start: ${r.exceptionOrNull()?.message}")
     }
 
     fun stopHelper() = viewModelScope.launch {

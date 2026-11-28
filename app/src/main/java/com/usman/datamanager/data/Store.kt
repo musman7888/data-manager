@@ -18,6 +18,10 @@ object Live {
     val downMbps = MutableStateFlow(0.0)
     val upMbps = MutableStateFlow(0.0)
     val speedSource = MutableStateFlow("Phone mobile data")
+    /** Whether the phone's network ADB port (after `adb tcpip 5555`) is open. */
+    val adbTcp = MutableStateFlow(false)
+    val autoStartError = MutableStateFlow<String?>(null)
+    val autoStarting = MutableStateFlow(false)
 }
 
 /** Persistent app state, backed by SharedPreferences. */

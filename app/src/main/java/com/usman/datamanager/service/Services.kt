@@ -24,6 +24,8 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.usman.datamanager.MainActivity
 import com.usman.datamanager.R
+import com.usman.datamanager.adb.AdbLocal
+import com.usman.datamanager.helper.HelperScript
 import com.usman.datamanager.data.Client
 import com.usman.datamanager.data.Live
 import com.usman.datamanager.data.Store
@@ -39,6 +41,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 object Notifs {
     const val CH_MONITOR = "monitor"
@@ -149,7 +154,8 @@ class MonitorService : Service() {
         val dtMs = if (lastTick == 0L) INTERVAL else (now - lastTick).coerceIn(0L, 60_000L)
         lastTick = now
 
-        val ping = HelperClient.ping()
+        var ping = HelperClient.ping()
+        if (!ping.running && HelperStarter.tryAutoStart(this, now)) ping = HelperClient.ping()
         Live.helper.value = ping
         val st = if (ping.running) HelperClient.status() else null
         if (ping.running) Live.hotspot.value = st
@@ -334,6 +340,42 @@ class MonitorService : Service() {
     private fun releaseWake() {
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
+    }
+}
+
+/**
+ * Restarts the helper through the phone's own network ADB (127.0.0.1:5555).
+ * Unplugging USB restarts adbd, which kills the helper; this brings it back.
+ */
+object HelperStarter {
+    private var lastTry = 0L
+    private val mutex = Mutex()
+
+    /** Throttled background attempt; returns true if the helper was started. */
+    suspend fun tryAutoStart(ctx: Context, now: Long): Boolean {
+        if (now - lastTry < 15_000) return false
+        lastTry = now
+        return start(ctx).isSuccess
+    }
+
+    suspend fun start(ctx: Context): Result<String> = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            val open = AdbLocal.isListening()
+            Live.adbTcp.value = open
+            if (!open) return@withContext Result.failure(IllegalStateException("Network ADB is off. Run “adb tcpip 5555” from your PC."))
+            Live.autoStarting.value = true
+            val r = runCatching {
+                HelperScript.write(ctx)
+                val out = AdbLocal.shell(ctx, "sh ${HelperScript.devicePath(ctx)}")
+                delay(800)
+                if (!HelperClient.ping().running) throw IllegalStateException(out.ifBlank { "Helper didn't start" })
+                out
+            }
+            Live.autoStarting.value = false
+            Live.autoStartError.value = r.exceptionOrNull()?.message
+            if (r.isSuccess) Store.log("Helper started", "Started on the phone through network ADB, no cable needed", "info")
+            r
+        }
     }
 }
 

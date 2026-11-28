@@ -74,7 +74,11 @@ fun SetupScreen(vm: MainViewModel, onClose: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     val helper by Live.helper.collectAsState()
     val alertNew by Store.alertNew.collectAsState()
-    val cmd = remember { HelperScript.command(ctx) }
+    val cmd = "adb tcpip 5555"
+    val manualCmd = remember { HelperScript.command(ctx) }
+    val adbTcp by Live.adbTcp.collectAsState()
+    val starting by Live.autoStarting.collectAsState()
+    val startError by Live.autoStartError.collectAsState()
     val needsRestart = helper.error?.contains("Unauthorized", ignoreCase = true) == true
 
     Box(
@@ -123,16 +127,31 @@ fun SetupScreen(vm: MainViewModel, onClose: () -> Unit) {
                             )
                         }
                     }
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PulseDot(if (adbTcp) DM.Mint else DM.TextLo, active = adbTcp, size = 6.dp)
+                        Text(
+                            if (adbTcp) "Network ADB is on: the app restarts the helper by itself" else "Network ADB is off: run step 3 after each phone restart",
+                            style = MaterialTheme.typography.labelMedium, color = DM.TextMid,
+                        )
+                    }
+                    if (!helper.running && startError != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(startError ?: "", style = MaterialTheme.typography.labelSmall, color = DM.Amber)
+                    }
                     Spacer(Modifier.height(14.dp))
-                    GhostButton("Check again", Modifier.fillMaxWidth(), icon = Icons.Rounded.Refresh) { vm.refreshHelper() }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GradientButton("Start helper", Modifier.weight(1f), icon = Icons.Rounded.RocketLaunch, loading = starting) { vm.startHelperNoPc() }
+                        GhostButton("Check", Modifier.weight(1f), icon = Icons.Rounded.Refresh) { vm.refreshHelper() }
+                    }
                 }
             }
 
-            item { SectionTitle("Start the helper") }
-            item { Step(1, "Turn on USB debugging", "Settings → About phone → tap “Build number” 7 times. Then Settings → System → Developer options → turn on “USB debugging”. Only needed once.") }
-            item { Step(2, "Get ADB on your PC", "Download “SDK Platform-Tools for Windows” from developer.android.com/tools/releases/platform-tools and unzip it, for example to C:\\platform-tools. Only needed once.") }
-            item { Step(3, "Connect the cable", "Plug the phone into the PC. When the phone asks “Allow USB debugging?”, tick “Always allow” and tap Allow.") }
-            item { Step(4, "Run this command", "Open the platform-tools folder, type cmd in the address bar and press Enter. Then paste:") }
+            item { SectionTitle("Set up once") }
+            item { Step(1, "Turn on USB debugging", "Settings → About phone → tap “Build number” 7 times. Then Settings → System → Developer options → turn on “USB debugging”.") }
+            item { Step(2, "Get ADB on your PC", "Download “SDK Platform-Tools for Windows” from developer.android.com/tools/releases/platform-tools and unzip it.") }
+            item { SectionTitle("After every phone restart") }
+            item { Step(3, "Connect and run one command", "Plug the phone into the PC and allow USB debugging. Open the platform-tools folder, type cmd in the address bar, press Enter and run:") }
             item {
                 GlassCard {
                     Box(
@@ -158,7 +177,10 @@ fun SetupScreen(vm: MainViewModel, onClose: () -> Unit) {
                     }
                 }
             }
-            item { Step(5, "Unplug and you're done", "You'll see “Data Manager helper is running”. Unplug the cable. Repeat steps 3–4 only after the phone restarts.") }
+            item { Step(4, "Unplug and tap Start helper", "Unplug the cable, then tap “Start helper” above. The first time, the phone asks “Allow USB debugging?”: tick Always allow and tap Allow. After that the app keeps the helper running by itself until the next restart.") }
+            item {
+                InfoNote("Other way: with the cable plugged in, run  $manualCmd  (the helper stops when the cable is removed, then the app restarts it if network ADB is on).")
+            }
 
             item { SectionTitle("Settings") }
             item {

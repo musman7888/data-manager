@@ -18,21 +18,32 @@ Every push to `main` builds a new APK automatically (GitHub Actions) and publish
 
 Android doesn't let normal apps turn the hotspot or mobile data off, list hotspot
 devices or change the hotspot password. The app includes a small **helper** that
-runs with ADB (developer) access. Start it from a PC:
+runs with ADB (developer) access.
+
+Once:
 
 1. Phone: Settings → About phone → tap **Build number** 7 times, then
-   Developer options → turn on **USB debugging** (once).
-2. PC: download [SDK Platform-Tools for Windows](https://developer.android.com/tools/releases/platform-tools) and unzip it (once).
-3. Connect the phone with USB and allow USB debugging.
-4. In the platform-tools folder, open `cmd` and run:
+   Developer options → turn on **USB debugging**.
+2. PC: download [SDK Platform-Tools for Windows](https://developer.android.com/tools/releases/platform-tools) and unzip it.
+
+After every phone restart:
+
+3. Connect the phone with USB, open `cmd` in the platform-tools folder and run:
 
    ```
-   adb shell sh /sdcard/Android/data/com.usman.datamanager/files/start.sh
+   adb tcpip 5555
    ```
 
-5. When it says the helper is running, unplug. It keeps working until the phone restarts.
+4. Unplug, open the app → ⚙️ → **Start helper**. The first time, the phone asks
+   "Allow USB debugging?": tick **Always allow**. From then on the app restarts the
+   helper by itself whenever it stops, until the next phone restart.
 
-Open the app once before running the command (it writes `start.sh` on launch).
+Why: unplugging USB restarts the phone's adbd, which kills everything it started.
+`adb tcpip 5555` keeps a local ADB port open until reboot, and the app uses it
+(`adb/AdbLocal.kt`) to start the helper on the phone itself.
+
+The manual way still works with the cable plugged in:
+`adb shell sh /sdcard/Android/data/com.usman.datamanager/files/start.sh`
 
 ## Features
 
