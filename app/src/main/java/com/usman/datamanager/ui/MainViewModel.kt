@@ -34,6 +34,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val apFromPhone = MutableStateFlow(false)
     val apReadError = MutableStateFlow<String?>(null)
 
+    /** Last 60 seconds of live download/upload speed, for the sparkline. */
+    val downHistory = MutableStateFlow<List<Double>>(emptyList())
+    val upHistory = MutableStateFlow<List<Double>>(emptyList())
+
     private var pollJob: Job? = null
 
     fun toast(msg: String) {
@@ -84,6 +88,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             lastMRx = mRx
             lastMTx = mTx
+            downHistory.value = (downHistory.value + Live.downMbps.value).takeLast(60)
+            upHistory.value = (upHistory.value + Live.upMbps.value).takeLast(60)
             tick++
             delay(1000)
         }

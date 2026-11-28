@@ -1,5 +1,7 @@
 package com.usman.datamanager.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -51,6 +53,7 @@ import com.usman.datamanager.ui.components.IconBadge
 import com.usman.datamanager.ui.components.PulseDot
 import com.usman.datamanager.ui.components.Reveal
 import com.usman.datamanager.ui.components.SegmentedPill
+import com.usman.datamanager.ui.components.Sparkline
 import com.usman.datamanager.ui.components.SpeedGauge
 import com.usman.datamanager.ui.components.StatTile
 import com.usman.datamanager.ui.components.UsageBars
@@ -83,6 +86,8 @@ fun DashboardScreen(vm: MainViewModel, onOpenSetup: () -> Unit, onOpenSleep: () 
     val sd by Store.speedDown.collectAsState()
     val su by Store.speedUp.collectAsState()
     val sat by Store.speedAt.collectAsState()
+    val downHist by vm.downHistory.collectAsState()
+    val upHist by vm.upHistory.collectAsState()
     var range by rememberSaveable { mutableIntStateOf(0) }
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
@@ -121,17 +126,17 @@ fun DashboardScreen(vm: MainViewModel, onOpenSetup: () -> Unit, onOpenSleep: () 
                         }
                         if (enabled) Chip("${clients.size} device${if (clients.size == 1) "" else "s"}", DM.Cyan)
                     }
-                    Spacer(Modifier.height(6.dp))
-                    SpeedGauge(
-                        value = if (testing) testMbps else down,
-                        max = if (testing) maxOf(gaugeMax, testMbps * 1.2) else gaugeMax,
-                        caption = if (testing) "Testing ${phase}…" else source,
-                        modifier = Modifier.fillMaxWidth().aspectRatio(1.15f),
-                    )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        MiniStat(Icons.Rounded.ArrowDownward, "Download", "${formatMbps(down)} Mbps", DM.Cyan)
-                        MiniStat(Icons.Rounded.ArrowUpward, "Upload", "${formatMbps(up)} Mbps", DM.Violet)
-                        MiniStat(Icons.Rounded.Bolt, "Max speed", if (sd > 0) "${formatMbps(sd)} Mbps" else "—", DM.Amber)
+                    Spacer(Modifier.height(18.dp))
+                    Row(Modifier.fillMaxWidth()) {
+                        LiveSpeed(Icons.Rounded.ArrowDownward, "Download", down, DM.Cyan, Modifier.weight(1f))
+                        LiveSpeed(Icons.Rounded.ArrowUpward, "Upload", up, DM.Violet, Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Sparkline(downHist, upHist, Modifier.fillMaxWidth().height(90.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(source, style = MaterialTheme.typography.labelSmall, color = DM.TextLo, modifier = Modifier.weight(1f))
+                        Text("Last 60 s", style = MaterialTheme.typography.labelSmall, color = DM.TextLo)
                     }
                 }
             }
@@ -166,7 +171,17 @@ fun DashboardScreen(vm: MainViewModel, onOpenSetup: () -> Unit, onOpenSleep: () 
                             )
                         }
                     }
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(6.dp))
+                    SpeedGauge(
+                        value = if (testing) testMbps else sd,
+                        max = if (testing) maxOf(gaugeMax, testMbps * 1.2) else gaugeMax,
+                        caption = when {
+                            testing -> "Testing $phase…"
+                            sd > 0 -> "Last download result"
+                            else -> "Tap the button to test"
+                        },
+                        modifier = Modifier.fillMaxWidth().aspectRatio(1.15f),
+                    )
                     Row(Modifier.fillMaxWidth()) {
                         BigSpeed("Download", sd, DM.Cyan, Modifier.weight(1f))
                         BigSpeed("Upload", su, DM.Violet, Modifier.weight(1f))
@@ -224,12 +239,19 @@ fun DashboardScreen(vm: MainViewModel, onOpenSetup: () -> Unit, onOpenSleep: () 
 }
 
 @Composable
-private fun MiniStat(icon: ImageVector, label: String, value: String, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, tint = color, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.height(4.dp))
-        Text(value, style = MaterialTheme.typography.labelLarge)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = DM.TextLo)
+private fun LiveSpeed(icon: ImageVector, label: String, mbps: Double, color: Color, modifier: Modifier) {
+    val shown by animateFloatAsState(mbps.toFloat(), tween(700), label = "live$label")
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = color, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = color)
+        }
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(formatMbps(shown.toDouble()), style = MaterialTheme.typography.displaySmall)
+            Spacer(Modifier.width(4.dp))
+            Text("Mbps", style = MaterialTheme.typography.labelMedium, color = DM.TextMid, modifier = Modifier.padding(bottom = 6.dp))
+        }
     }
 }
 

@@ -216,6 +216,54 @@ fun SpeedGauge(value: Double, max: Double, caption: String, modifier: Modifier =
     }
 }
 
+/** Smooth live line graph with a glowing gradient fill; the newest point pulses. */
+@Composable
+fun Sparkline(down: List<Double>, up: List<Double>, modifier: Modifier = Modifier) {
+    val maxV = maxOf(down.maxOrNull() ?: 0.0, up.maxOrNull() ?: 0.0, 1.0)
+    val scale by animateFloatAsState(maxV.toFloat(), tween(600), label = "sparkMax")
+    val t = rememberInfiniteTransition(label = "spark")
+    val pulse by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing)), label = "sp")
+    Canvas(modifier) {
+        val slots = 59f
+        fun line(values: List<Double>): androidx.compose.ui.graphics.Path {
+            val p = androidx.compose.ui.graphics.Path()
+            if (values.isEmpty()) return p
+            val start = 60 - values.size
+            values.forEachIndexed { i, v ->
+                val x = (start + i) / slots * size.width
+                val y = size.height - (v.toFloat() / scale).coerceIn(0f, 1f) * size.height * 0.92f
+                if (i == 0) p.moveTo(x, y) else {
+                    val px = (start + i - 1) / slots * size.width
+                    val py = size.height - (values[i - 1].toFloat() / scale).coerceIn(0f, 1f) * size.height * 0.92f
+                    val mx = (px + x) / 2
+                    p.cubicTo(mx, py, mx, y, x, y)
+                }
+            }
+            return p
+        }
+        for (g in 1..3) {
+            val y = size.height * g / 4f
+            drawLine(Color.White.copy(alpha = 0.05f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
+        }
+        if (down.size >= 2) {
+            val start = 60 - down.size
+            val fill = line(down).apply {
+                lineTo(size.width, size.height)
+                lineTo(start / slots * size.width, size.height)
+                close()
+            }
+            drawPath(fill, Brush.verticalGradient(listOf(DM.Cyan.copy(alpha = 0.35f), Color.Transparent)))
+        }
+        if (up.size >= 2) drawPath(line(up), DM.Violet, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+        if (down.size >= 2) drawPath(line(down), Brush.horizontalGradient(listOf(DM.Blue, DM.Cyan)), style = Stroke(2.6.dp.toPx(), cap = StrokeCap.Round))
+        down.lastOrNull()?.let { v ->
+            val c = Offset(size.width, size.height - (v.toFloat() / scale).coerceIn(0f, 1f) * size.height * 0.92f)
+            drawCircle(DM.Cyan.copy(alpha = 0.4f * (1f - pulse)), radius = (4f + 10f * pulse).dp.toPx(), center = c)
+            drawCircle(Color.White, radius = 3.5.dp.toPx(), center = c)
+        }
+    }
+}
+
 /** Rounded gradient bars that grow in, staggered. */
 @Composable
 fun UsageBars(data: List<Pair<String, Long>>, modifier: Modifier = Modifier) {
