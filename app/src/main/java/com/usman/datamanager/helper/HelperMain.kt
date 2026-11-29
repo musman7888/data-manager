@@ -256,7 +256,8 @@ internal object Hotspot {
         -1
     }
 
-    /** Byte counters per interface from /proc/net/dev (Android 10 denies shell access to /sys/class/net/*/statistics). */
+    // Byte counters per interface from /proc/net/dev. Android 10 denies the shell user
+    // access to the per-interface statistics files under /sys/class/net.
     private fun netDev(): Map<String, Pair<Long, Long>> {
         val m = HashMap<String, Pair<Long, Long>>()
         try {
