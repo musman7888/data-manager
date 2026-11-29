@@ -90,7 +90,7 @@ object HelperClient {
         val d = call("diag", timeoutMs = 15000).getJSONObject("data")
         return buildString {
             appendLine("Helper v${HelperProtocol.VERSION} · API ${android.os.Build.VERSION.SDK_INT} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
-            appendLine("chosen iface: ${d.optString("chosen").ifBlank { "NONE" }}")
+            appendLine("chosen iface: ${d.optString("chosen").ifBlank { "NONE" }}  ${d.optString("counters")}")
             appendLine("apState: ${d.optInt("apState")}")
             appendLine("tethered (api): ${d.optJSONArray("reflectedIfaces")}  ${d.optString("reflectError")}")
             appendLine("known names up: ${d.optJSONArray("knownNames")}")

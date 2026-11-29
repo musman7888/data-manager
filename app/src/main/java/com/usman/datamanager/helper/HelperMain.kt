@@ -213,34 +213,15 @@ internal object Hotspot {
         emptyList()
     }
 
-    private fun knownNames(): List<String> =
-        arrayOf("ap0", "swlan0", "wlan1", "softap0", "wlan2", "wifi_ap", "ap1").filter { n ->
-            try {
-                val f = File("/sys/class/net/$n/operstate")
-                f.exists() && f.readText().trim() != "down"
-            } catch (_: Throwable) {
-                false
-            }
-        }
-
-    /** Any non-mobile, non-Wi-Fi-client interface whose IPv4 ends in .1 (hotspots are the gateway). */
-    private fun gatewayIfaces(): List<String> {
-        val res = ArrayList<String>()
-        val out = try {
-            Shell.run("ip -4 -o addr show")
-        } catch (_: Throwable) {
-            ""
-        }
-        for (line in out.lines()) {
-            val t = line.trim().split(Regex("\\s+"))
-            if (t.size < 4) continue
-            val name = t[1].removeSuffix(":").substringBefore('@')
-            val ip = t[3].substringBefore('/')
-            if (notHotspot.any { name.startsWith(it) }) continue
-            if (ip.endsWith(".1")) res.add(name)
-        }
-        return res
+    /** Known hotspot interface names that are up (have an IPv4 address). */
+    private fun knownNames(): List<String> {
+        val up = ifacesWithAddress().keys
+        return listOf("ap0", "swlan0", "wlan1", "softap0", "wlan2", "wifi_ap", "ap1").filter { it in up }
     }
+
+    /** Any other non-mobile, non-Wi-Fi-client interface with an IPv4 address. */
+    private fun gatewayIfaces(): List<String> =
+        ifacesWithAddress().keys.filter { name -> notHotspot.none { name.startsWith(it) } }
 
     private fun wifiIface(): String? {
         val now = System.currentTimeMillis()
@@ -259,7 +240,9 @@ internal object Hotspot {
         o.put("reflectError", lastTetherError ?: "")
         o.put("knownNames", JSONArray(knownNames()))
         o.put("gatewayIfaces", JSONArray(gatewayIfaces()))
-        o.put("chosen", wifiIface() ?: "")
+        val chosen = wifiIface()
+        o.put("chosen", chosen ?: "")
+        o.put("counters", chosen?.let { netDev()[it]?.let { c -> "rx=${c.first} tx=${c.second}" } } ?: "")
         o.put("apState", apState())
         o.put("addr", runCatching { Shell.run("ip -4 -o addr show") }.getOrDefault(""))
         o.put("neigh", runCatching { Shell.run("ip -4 neigh") }.getOrDefault(""))
@@ -273,10 +256,34 @@ internal object Hotspot {
         -1
     }
 
-    private fun readLong(path: String): Long = try {
-        File(path).readText().trim().toLong()
-    } catch (_: Throwable) {
-        0L
+    /** Byte counters per interface from /proc/net/dev (Android 10 denies shell access to /sys/class/net/*/statistics). */
+    private fun netDev(): Map<String, Pair<Long, Long>> {
+        val m = HashMap<String, Pair<Long, Long>>()
+        try {
+            File("/proc/net/dev").readLines().drop(2).forEach { line ->
+                val name = line.substringBefore(':').trim()
+                val f = line.substringAfter(':').trim().split(Regex("\\s+"))
+                if (name.isNotEmpty() && f.size >= 9) m[name] = (f[0].toLongOrNull() ?: 0L) to (f[8].toLongOrNull() ?: 0L)
+            }
+        } catch (_: Throwable) {
+        }
+        return m
+    }
+
+    /** Interfaces that currently have an IPv4 address. */
+    private fun ifacesWithAddress(): Map<String, String> {
+        val res = LinkedHashMap<String, String>()
+        val out = try {
+            Shell.run("ip -4 -o addr show")
+        } catch (_: Throwable) {
+            ""
+        }
+        for (line in out.lines()) {
+            val t = line.trim().split(Regex("\\s+"))
+            if (t.size < 4) continue
+            res[t[1].removeSuffix(":").substringBefore('@')] = t[3].substringBefore('/')
+        }
+        return res
     }
 
     fun status(): JSONObject {
@@ -290,9 +297,10 @@ internal object Hotspot {
         }
         val o = JSONObject().put("enabled", enabled).put("apState", state)
         if (iface != null) {
+            val c = netDev()[iface]
             o.put("iface", iface)
-            o.put("rx", readLong("/sys/class/net/$iface/statistics/rx_bytes"))
-            o.put("tx", readLong("/sys/class/net/$iface/statistics/tx_bytes"))
+            o.put("rx", c?.first ?: 0L)
+            o.put("tx", c?.second ?: 0L)
         }
         return o
     }
